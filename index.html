@@ -1,0 +1,374 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>러시아워 마스터 - 10단계 도전</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;800&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; touch-action: none; overflow: hidden; }
+        .grid-dot {
+            background-image: radial-gradient(#e5e7eb 2px, transparent 2px);
+            background-size: 16.66% 16.66%;
+        }
+        .block-transition { transition: all 0.2s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
+        @keyframes float {
+            0%, 100% { transform: translateY(0); }
+            50% { transform: translateY(-10px); }
+        }
+        .animate-float { animation: float 3s ease-in-out infinite; }
+    </style>
+</head>
+<body class="bg-slate-50 flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="max-w-md w-full mb-6 text-center">
+        <div class="inline-block px-4 py-1 bg-indigo-100 text-indigo-700 rounded-full text-sm font-bold mb-2">
+            LEVEL <span id="level-display">1</span> / 10
+        </div>
+        <h1 class="text-3xl font-extrabold text-slate-800 mb-1">러시아워 마스터</h1>
+        <p class="text-slate-500 text-sm">장애물을 밀어 빨간 블록의 탈출로를 확보하세요.</p>
+    </div>
+
+    <div class="relative bg-white p-4 rounded-[2.5rem] shadow-2xl border-8 border-slate-100">
+        <!-- The Grid -->
+        <div id="game-board" class="relative w-[320px] h-[320px] sm:w-[420px] sm:h-[420px] bg-slate-50 rounded-2xl overflow-hidden grid-dot border-2 border-slate-200">
+            <!-- Exit Marker -->
+            <div class="absolute right-0 top-[33.33%] w-2 h-[16.66%] bg-red-500/50 rounded-l-full z-0"></div>
+            <!-- Blocks will be injected here -->
+        </div>
+
+        <!-- Success Overlay -->
+        <div id="win-overlay" class="hidden absolute inset-0 bg-white/95 backdrop-blur-md rounded-[2rem] flex flex-col items-center justify-center z-50 p-6 text-center">
+            <div class="text-6xl mb-4 animate-bounce">🏆</div>
+            <h2 id="win-title" class="text-3xl font-extrabold text-slate-800 mb-2">훌륭합니다!</h2>
+            <p id="win-desc" class="text-slate-600 mb-8">완벽하게 탈출로를 설계하셨네요.</p>
+            <div class="flex gap-3">
+                <button onclick="resetCurrentLevel()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 px-6 py-3 rounded-2xl font-bold transition-all">
+                    다시하기
+                </button>
+                <button id="next-btn" onclick="nextLevel()" class="bg-indigo-600 hover:bg-indigo-700 text-white px-8 py-3 rounded-2xl font-bold transition-all shadow-lg shadow-indigo-200">
+                    다음 단계로
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-8 flex flex-col items-center gap-6 w-full max-w-sm">
+        <div class="flex gap-4 w-full">
+            <button onclick="resetCurrentLevel()" class="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-white border-2 border-slate-200 hover:border-slate-300 text-slate-600 rounded-2xl font-bold transition-all shadow-sm">
+                <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
+                초기화
+            </button>
+            <button onclick="prevLevel()" class="flex-1 flex items-center justify-center gap-2 px-6 py-3 bg-white border-2 border-slate-200 hover:border-slate-300 text-slate-600 rounded-2xl font-bold transition-all shadow-sm">
+                이전 단계
+            </button>
+        </div>
+        
+        <div class="grid grid-cols-2 gap-4 text-[11px] uppercase tracking-wider font-bold text-slate-400">
+            <div class="flex items-center gap-2">
+                <div class="w-3 h-3 bg-red-500 rounded-full"></div> TARGET BLOCK
+            </div>
+            <div class="flex items-center gap-2">
+                <div class="w-3 h-3 bg-indigo-400 rounded-full"></div> OBSTACLES
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const boardSize = 6;
+        const boardElement = document.getElementById('game-board');
+        const winOverlay = document.getElementById('win-overlay');
+        const levelDisplay = document.getElementById('level-display');
+        
+        let currentLevelIndex = 0;
+        let blocks = [];
+        let isDragging = false;
+        let activeBlockId = null;
+        let startX, startY;
+        let initialBlockPos;
+
+        // Level Definitions (5 obstacles each)
+        const levels = [
+            // Level 1: Straightforward
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 3, y: 1, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 2, y: 0, len: 2, orientation: 'h', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 4, len: 2, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 0, y: 4, len: 3, orientation: 'h', color: 'bg-purple-400' },
+                { id: 'o5', x: 5, y: 0, len: 2, orientation: 'v', color: 'bg-blue-400' }
+            ],
+            // Level 2: Introduce intersection
+            [
+                { id: 'player', x: 1, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 3, y: 1, len: 2, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 3, len: 2, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 2, len: 2, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 0, y: 0, len: 3, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 1, y: 5, len: 3, orientation: 'h', color: 'bg-blue-400' }
+            ],
+            // Level 3: Vertical wall
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 2, y: 0, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 0, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 2, y: 3, len: 2, orientation: 'h', color: 'bg-amber-400' },
+                { id: 'o4', x: 4, y: 3, len: 3, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 0, y: 5, len: 2, orientation: 'h', color: 'bg-blue-400' }
+            ],
+            // Level 4: The Squeeze
+            [
+                { id: 'player', x: 2, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 1, y: 1, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 4, y: 0, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 0, y: 4, len: 2, orientation: 'h', color: 'bg-amber-400' },
+                { id: 'o4', x: 2, y: 4, len: 2, orientation: 'h', color: 'bg-purple-400' },
+                { id: 'o5', x: 5, y: 3, len: 3, orientation: 'v', color: 'bg-blue-400' }
+            ],
+            // Level 5: Diagonal Tension
+            [
+                { id: 'player', x: 1, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 3, y: 0, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 0, y: 0, len: 2, orientation: 'h', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 2, len: 3, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 0, y: 3, len: 2, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 1, y: 4, len: 2, orientation: 'h', color: 'bg-blue-400' }
+            ],
+            // Level 6: Central Core
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 2, y: 1, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 2, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 0, len: 2, orientation: 'h', color: 'bg-amber-400' },
+                { id: 'o4', x: 5, y: 1, len: 2, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 0, y: 4, len: 3, orientation: 'h', color: 'bg-blue-400' }
+            ],
+            // Level 7: The Gatekeeper
+            [
+                { id: 'player', x: 1, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 4, y: 1, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 0, len: 2, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 0, y: 0, len: 2, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 2, y: 4, len: 3, orientation: 'h', color: 'bg-purple-400' },
+                { id: 'o5', x: 5, y: 4, len: 2, orientation: 'v', color: 'bg-blue-400' }
+            ],
+            // Level 8: Zig-Zag
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 2, y: 0, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 1, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 2, len: 3, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 0, y: 3, len: 2, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 5, y: 0, len: 3, orientation: 'v', color: 'bg-blue-400' }
+            ],
+            // Level 9: Double Blockade
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 2, y: 2, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 0, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 1, len: 2, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 5, y: 2, len: 3, orientation: 'v', color: 'bg-purple-400' },
+                { id: 'o5', x: 0, y: 0, len: 3, orientation: 'h', color: 'bg-blue-400' }
+            ],
+            // Level 10: The Ultimate Lock
+            [
+                { id: 'player', x: 0, y: 2, len: 2, orientation: 'h', color: 'bg-red-500' },
+                { id: 'o1', x: 2, y: 0, len: 3, orientation: 'v', color: 'bg-indigo-400' },
+                { id: 'o2', x: 3, y: 1, len: 3, orientation: 'v', color: 'bg-emerald-400' },
+                { id: 'o3', x: 4, y: 2, len: 3, orientation: 'v', color: 'bg-amber-400' },
+                { id: 'o4', x: 1, y: 4, len: 2, orientation: 'h', color: 'bg-purple-400' },
+                { id: 'o5', x: 5, y: 0, len: 2, orientation: 'v', color: 'bg-blue-400' }
+            ]
+        ];
+
+        function renderBlocks() {
+            boardElement.querySelectorAll('.game-block').forEach(el => el.remove());
+            
+            blocks.forEach(block => {
+                const el = document.createElement('div');
+                el.id = block.id;
+                el.className = `game-block absolute rounded-2xl shadow-lg border-b-4 border-black/10 cursor-grab active:cursor-grabbing transition-all ${block.color}`;
+                
+                const unit = 100 / boardSize;
+                if (block.orientation === 'h') {
+                    el.style.width = `${unit * block.len}%`;
+                    el.style.height = `${unit - 2}%`;
+                    el.style.left = `${unit * block.x}%`;
+                    el.style.top = `${unit * block.y + 1}%`;
+                } else {
+                    el.style.width = `${unit - 2}%`;
+                    el.style.height = `${unit * block.len}%`;
+                    el.style.left = `${unit * block.x + 1}%`;
+                    el.style.top = `${unit * block.y}%`;
+                }
+
+                // Decorative pattern
+                el.innerHTML = `<div class="w-full h-full flex items-center justify-center gap-1 opacity-20 pointer-events-none">
+                    ${Array(block.len).fill('<div class="w-1.5 h-1.5 bg-black rounded-full"></div>').join('')}
+                </div>`;
+
+                el.addEventListener('mousedown', (e) => startDrag(e, block.id));
+                el.addEventListener('touchstart', (e) => startDrag(e.touches[0], block.id), { passive: false });
+                
+                boardElement.appendChild(el);
+            });
+        }
+
+        function startDrag(e, id) {
+            isDragging = true;
+            activeBlockId = id;
+            startX = e.clientX;
+            startY = e.clientY;
+            initialBlockPos = { ...blocks.find(b => b.id === id) };
+            
+            document.addEventListener('mousemove', handleDrag);
+            document.addEventListener('touchmove', handleTouchDrag, { passive: false });
+            document.addEventListener('mouseup', endDrag);
+            document.addEventListener('touchend', endDrag);
+        }
+
+        function handleTouchDrag(e) {
+            e.preventDefault();
+            handleDrag(e.touches[0]);
+        }
+
+        function handleDrag(e) {
+            if (!isDragging) return;
+
+            const block = blocks.find(b => b.id === activeBlockId);
+            const rect = boardElement.getBoundingClientRect();
+            const unitSize = rect.width / boardSize;
+
+            const deltaX = (e.clientX - startX) / unitSize;
+            const deltaY = (e.clientY - startY) / unitSize;
+
+            let targetX = initialBlockPos.x;
+            let targetY = initialBlockPos.y;
+
+            if (block.orientation === 'h') {
+                targetX = Math.round(initialBlockPos.x + deltaX);
+                targetX = Math.max(0, Math.min(boardSize - block.len, targetX));
+                moveBlockStepped(block, targetX, targetY);
+            } else {
+                targetY = Math.round(initialBlockPos.y + deltaY);
+                targetY = Math.max(0, Math.min(boardSize - block.len, targetY));
+                moveBlockStepped(block, targetX, targetY);
+            }
+
+            updateBlockDOM(block);
+            checkWin();
+        }
+
+        // Move block one unit at a time to check for collisions properly
+        function moveBlockStepped(block, targetX, targetY) {
+            const stepX = Math.sign(targetX - block.x);
+            const stepY = Math.sign(targetY - block.y);
+
+            while (block.x !== targetX || block.y !== targetY) {
+                const nextX = block.x + stepX;
+                const nextY = block.y + stepY;
+                
+                if (canMoveTo(block.id, nextX, nextY)) {
+                    block.x = nextX;
+                    block.y = nextY;
+                } else {
+                    break;
+                }
+            }
+        }
+
+        function canMoveTo(id, x, y) {
+            const currentBlock = blocks.find(b => b.id === id);
+            const otherBlocks = blocks.filter(b => b.id !== id);
+
+            const movingCells = [];
+            for (let i = 0; i < currentBlock.len; i++) {
+                movingCells.push(currentBlock.orientation === 'h' ? {x: x + i, y} : {x, y: y + i});
+            }
+
+            for (const other of otherBlocks) {
+                for (let i = 0; i < other.len; i++) {
+                    const ox = other.orientation === 'h' ? other.x + i : other.x;
+                    const oy = other.orientation === 'v' ? other.y + i : other.y;
+                    
+                    if (movingCells.some(cell => cell.x === ox && cell.y === oy)) {
+                        return false;
+                    }
+                }
+            }
+            return true;
+        }
+
+        function updateBlockDOM(block) {
+            const el = document.getElementById(block.id);
+            const unit = 100 / boardSize;
+            if (block.orientation === 'h') {
+                el.style.left = `${unit * block.x}%`;
+            } else {
+                el.style.top = `${unit * block.y}%`;
+            }
+        }
+
+        function checkWin() {
+            const player = blocks.find(b => b.id === 'player');
+            // Goal is reaching the right edge at the specific row (y=2)
+            if (player.x + player.len === boardSize && player.y === 2) {
+                isDragging = false;
+                showWinUI();
+            }
+        }
+
+        function showWinUI() {
+            const isLastLevel = currentLevelIndex === levels.length - 1;
+            document.getElementById('win-title').innerText = isLastLevel ? "최종 단계 클리어!" : "레벨 통과!";
+            document.getElementById('win-desc').innerText = isLastLevel ? "당신은 진정한 러시아워 마스터입니다." : `레벨 ${currentLevelIndex + 1}을 정복했습니다.`;
+            document.getElementById('next-btn').innerText = isLastLevel ? "처음부터 다시" : "다음 레벨로";
+            
+            setTimeout(() => {
+                winOverlay.classList.remove('hidden');
+            }, 400);
+        }
+
+        function endDrag() {
+            isDragging = false;
+            activeBlockId = null;
+            document.removeEventListener('mousemove', handleDrag);
+            document.removeEventListener('touchmove', handleTouchDrag);
+            renderBlocks(); // Precise snapping
+        }
+
+        function resetCurrentLevel() {
+            loadLevel(currentLevelIndex);
+            winOverlay.classList.add('hidden');
+        }
+
+        function nextLevel() {
+            currentLevelIndex++;
+            if (currentLevelIndex >= levels.length) {
+                currentLevelIndex = 0;
+            }
+            loadLevel(currentLevelIndex);
+            winOverlay.classList.add('hidden');
+        }
+
+        function prevLevel() {
+            if (currentLevelIndex > 0) {
+                currentLevelIndex--;
+                loadLevel(currentLevelIndex);
+                winOverlay.classList.add('hidden');
+            }
+        }
+
+        function loadLevel(index) {
+            currentLevelIndex = index;
+            levelDisplay.innerText = index + 1;
+            // Deep copy of level data
+            blocks = JSON.parse(JSON.stringify(levels[index]));
+            renderBlocks();
+        }
+
+        window.onload = () => loadLevel(0);
+    </script>
+</body>
+</html>
